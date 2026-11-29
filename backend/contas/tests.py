@@ -77,6 +77,92 @@ class AcessoTests(TestCase):
         self.assertEqual(cliente.post("/api/logout/").status_code, 403)
 
 
+class AdminPorPapelTests(TestCase):
+    """O papel Administrador Superior decide o acesso ao admin; não há permissões granulares."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.admin = User.objects.create_user(username="chefe", email="chefe@edu.unirio.br")
+        self.admin.perfil.papel = Papel.ADMIN_SUPERIOR
+        self.admin.perfil.save()
+        self.admin.refresh_from_db()
+        self.outro = User.objects.create_user(username="outro", email="outro@edu.unirio.br")
+        self.client.force_login(self.admin)
+
+    def _url(self, usuario):
+        return f"/admin/auth/user/{usuario.pk}/change/"
+
+    def test_papel_admin_superior_da_acesso_ao_admin(self):
+        self.assertTrue(self.admin.is_staff and self.admin.is_superuser)
+        self.assertEqual(self.client.get("/admin/").status_code, 200)
+
+    def test_outros_papeis_nao_entram_no_admin(self):
+        self.outro.perfil.papel = Papel.OPERADOR
+        self.outro.perfil.save()
+        self.outro.refresh_from_db()
+        self.assertFalse(self.outro.is_staff)
+        self.client.force_login(self.outro)
+        self.assertEqual(self.client.get("/admin/").status_code, 302)  # vai para o login do admin
+
+    def test_createsuperuser_nasce_administrador_superior(self):
+        su = get_user_model().objects.create_superuser("inicial", "i@edu.unirio.br", "senha-forte-123")
+        self.assertEqual(su.perfil.papel, Papel.ADMIN_SUPERIOR)
+
+    def test_atribuir_papel_pelo_admin(self):
+        resposta = self.client.post(
+            self._url(self.outro), {"papel": Papel.DECANO, "is_active": "on"}
+        )
+        self.assertEqual(resposta.status_code, 302)
+        self.outro.refresh_from_db()
+        self.assertEqual(self.outro.perfil.papel, Papel.DECANO)
+        self.assertFalse(self.outro.is_staff)
+
+    def test_promover_e_rebaixar_administrador(self):
+        self.client.post(self._url(self.outro), {"papel": Papel.ADMIN_SUPERIOR, "is_active": "on"})
+        self.outro.refresh_from_db()
+        self.assertTrue(self.outro.is_superuser)
+        self.client.post(self._url(self.outro), {"papel": Papel.REITORIA, "is_active": "on"})
+        self.outro.refresh_from_db()
+        self.assertFalse(self.outro.is_staff or self.outro.is_superuser)
+
+    def test_tela_nao_mostra_permissoes_nem_senha(self):
+        html = self.client.get(self._url(self.outro)).content.decode()
+        for campo in ("user_permissions", "groups", "is_staff", "is_superuser", "password"):
+            self.assertNotIn(f'name="{campo}"', html)
+        self.assertIn('name="papel"', html)
+
+    def test_nao_pode_remover_o_proprio_acesso(self):
+        resposta = self.client.post(self._url(self.admin), {"papel": Papel.OPERADOR, "is_active": "on"})
+        self.assertEqual(resposta.status_code, 200)  # formulário volta com erro
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.perfil.papel, Papel.ADMIN_SUPERIOR)
+
+    def test_nao_pode_se_desativar(self):
+        self.client.post(self._url(self.admin), {"papel": Papel.ADMIN_SUPERIOR})
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_active)
+
+    def _excluir_selecionados(self, *usuarios):
+        self.client.post(
+            "/admin/auth/user/",
+            {"action": "delete_selected", "_selected_action": [u.pk for u in usuarios], "post": "yes"},
+        )
+
+    def test_exclusao_em_massa_com_o_proprio_usuario_e_bloqueada(self):
+        self._excluir_selecionados(self.admin, self.outro)
+        User = get_user_model()
+        self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
+        self.assertTrue(User.objects.filter(pk=self.outro.pk).exists())
+
+    def test_exclusao_em_massa_de_outros(self):
+        self._excluir_selecionados(self.outro)
+        self.assertFalse(get_user_model().objects.filter(pk=self.outro.pk).exists())
+
+    def test_sem_adicionar_usuario_e_sem_grupos(self):
+        self.assertEqual(self.client.get("/admin/auth/user/add/").status_code, 403)
+        self.assertEqual(self.client.get("/admin/auth/group/").status_code, 404)
+
+
 from django.conf import settings as django_settings
 from django.test import override_settings
 

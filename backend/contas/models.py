@@ -27,6 +27,22 @@ class Perfil(models.Model):
     def __str__(self) -> str:
         return f"{self.usuario} ({self.get_papel_display() or 'sem papel'})"
 
+    def save(self, *args, **kwargs) -> None:
+        super().save(*args, **kwargs)
+        self._sincronizar_acesso_admin()
+
+    def _sincronizar_acesso_admin(self) -> None:
+        """O admin do Django é a tela do Administrador Superior (RN09).
+
+        O papel decide o acesso: is_staff/is_superuser acompanham o papel, e as
+        permissões granulares do Django não são usadas.
+        """
+        admin = self.papel == Papel.ADMIN_SUPERIOR
+        usuario = self.usuario
+        if usuario.is_staff != admin or usuario.is_superuser != admin:
+            usuario.is_staff = usuario.is_superuser = admin
+            usuario.save(update_fields=["is_staff", "is_superuser"])
+
     @property
     def tem_acesso(self) -> bool:
         return bool(self.papel) and self.usuario.is_active

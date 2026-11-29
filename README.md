@@ -54,7 +54,7 @@ Use **localhost**, não `127.0.0.1`. O cookie de sessão é emitido pelo Django 
 
 ### Testar sem login (só desenvolvimento)
 
-Para testar sem configurar o Google, coloque `AUTH_DESATIVADA=true` no `.env` e rode `docker compose up -d --build`. Quem abrir http://localhost:3002 entra direto como o usuário `dev-local`, com papel de **Operador**, e pode fazer ajustes manuais. Para testar outro papel, troque o papel de `dev-local` no admin. Um login de verdade (por exemplo, no admin) tem prioridade sobre o `dev-local`.
+Para testar sem configurar o Google, coloque `AUTH_DESATIVADA=true` no `.env` e rode `docker compose up -d --build`. Quem abrir http://localhost:3002 entra direto como o usuário `dev-local`, com papel de **Operador**, e pode fazer ajustes manuais. Para testar outro papel, troque o papel de `dev-local` no admin. Se der a ele o papel Administrador Superior, qualquer pessoa que abrir o sistema nessa máquina também entra no admin. Um login de verdade (por exemplo, no admin) tem prioridade sobre o `dev-local`.
 
 O Django se recusa a iniciar com `AUTH_DESATIVADA=true` e `DJANGO_SECURE_COOKIES=true`, então isso não roda em produção por engano.
 
@@ -75,7 +75,17 @@ A pasta `backend/entrada/` é montada no container do backend. Para usar um CSV 
 
 O login é feito com contas Google, aceitando **apenas contas `@edu.unirio.br`**. O domínio é validado no backend ([backend/contas/adapters.py](backend/contas/adapters.py)) a partir dos dados assinados do Google (`hd` e `email_verified`). Contas de outros domínios voltam para `/login` com uma mensagem de erro.
 
-No primeiro login, o usuário é criado **sem papel e sem acesso**. Um administrador atribui o papel no admin do Django (`/admin/`). O superusuário criado com `createsuperuser` entra no admin com usuário e senha, sem conta Google.
+No primeiro login, o usuário é criado **sem papel e sem acesso**. Um administrador atribui o papel no admin do Django (`/admin/`). O superusuário criado com `createsuperuser` entra no admin com usuário e senha, sem conta Google, e já nasce com o papel Administrador Superior.
+
+### Papéis e acesso ao admin
+
+Cada conta tem um único **papel**: Administrador Superior, Reitoria, Decano, Diretor, Coordenador ou Operador. Ele é atribuído no admin, em **Usuários**, escolhendo a conta. Na tela da conta só há duas coisas a decidir: o papel e se a conta está ativa. Nome e e-mail vêm do Google.
+
+- **Só o Administrador Superior entra no admin.** Dar esse papel a uma conta libera o `/admin` para ela, pelo próprio login com Google; trocar para outro papel tira o acesso. Grupos e permissões do Django não são usados.
+- Ninguém consegue remover o próprio papel de Administrador Superior, se desativar ou apagar a própria conta. Isso evita que o sistema fique sem administrador.
+- Não há botão para adicionar usuários: as contas nascem no primeiro login com Google.
+
+Depois que uma conta Google institucional tiver o papel Administrador Superior, o superusuário com senha do `createsuperuser` pode ser apagado pelo admin, entrando com a conta Google.
 
 ### Configurar o Google Cloud Console
 
@@ -232,7 +242,7 @@ O `proxy_set_header Host $host` é obrigatório. Sem ele, o Django recebe `127.0
 ### 6. Conferir
 
 1. Abra `https://aloca.exemplo.unirio.br` e faça login com uma conta `@edu.unirio.br`.
-2. Em `https://aloca.exemplo.unirio.br/admin/`, entre com o superusuário e atribua os papéis.
+2. Em `https://aloca.exemplo.unirio.br/admin/`, entre com o superusuário e dê o papel **Administrador Superior** à conta Google de quem vai administrar o sistema. Com isso, essa pessoa entra no admin pelo login com Google e atribui os demais papéis. Em seguida, apague o superusuário com senha (veja [Papéis e acesso ao admin](#papéis-e-acesso-ao-admin)).
 3. Confirme que as portas internas não respondem de fora do servidor: `curl http://<ip-do-servidor>:8000` deve falhar.
 
 ### Credenciais do Google para produção
